@@ -1,0 +1,45 @@
+{
+  "name": "abi-to-mcp",
+  "version": "0.1.0",
+  "displayName": "ABI-to-MCP: Web3 AI Agent & Skill Generator",
+  "description": "Instantly turn Smart Contract ABIs into Anthropic MCP Servers and OpenClaw Skills. Optimized for Cursor & Claude.",
+  "main": "dist/cli.js",
+  "type": "module",
+  "bin": {
+    "abi-to-mcp": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "tsx cli.ts",
+    "dev": "tsx watch cli.ts",
+    "test": "tsx cli.ts --input examples/erc20.abi.json --output generated/erc20-mcp.ts --skill-dir generated",
+    "test:standard": "tsx cli.ts --input examples/erc20.abi.json --output generated/erc20-mcp-standard.ts --no-compress --skill-dir generated",
+    "test:all": "npm run test && npm run test:standard"
+  },
+  "keywords": [
+    "abi-to-mcp",
+    "abi",
+    "mcp",
+    "openclaw-skill",
+    "web3-agent",
+    "mcp-server",
+    "solidity-tools",
+    "ethereum",
+    "compiler",
+    "agent",
+    "dehydrated",
+    "cursor",
+    "claude",
+    "smart-contract"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "commander": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
+  }
+}
