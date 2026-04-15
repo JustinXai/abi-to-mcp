@@ -68,12 +68,8 @@ function mapAbiTypeToJsonSchema(abiType: string): string {
   if (abiType === "bool") return "boolean";
   if (abiType === "string") return "string";
   if (abiType === "bytes") return "string";
-  if (abiType === "uint256" || abiType === "uint128" || abiType === "uint64" || abiType === "uint32" || abiType === "uint16" || abiType === "uint8") return "string";
-  if (abiType === "int256" || abiType === "int128" || abiType === "int64" || abiType === "int32" || abiType === "int16" || abiType === "int8") return "string";
-  if (abiType === "address[]") return "array";
-  if (abiType === "bytes32" || abiType === "bytes16" || abiType === "bytes8") return "string";
-  if (abiType.endsWith("[]")) return "array";
   if (abiType.startsWith("uint") || abiType.startsWith("int")) return "string";
+  if (abiType.endsWith("[]")) return "array";
   if (abiType === "tuple") return "object";
   return "string";
 }

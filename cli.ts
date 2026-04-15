@@ -8,52 +8,44 @@ const program = new Command();
 
 program
   .name("abi-to-mcp")
-  .description(
-    "将 ABI 编译为 Web3 AI Agent Kit - 同时生成 MCP Server + OpenClaw Skill"
-  )
-  .version("0.2.0")
+  .description("Compile ABI to Anthropic MCP Server - Dehydrated Edition")
+  .version("0.1.0")
   .option(
     "-i, --input <path>",
-    "ABI JSON 文件路径",
-    "./examples/erc20.abi.json"
+    "Path to ABI JSON file",
+    "./abi.json"
   )
   .option(
-    "-o, --output <dir>",
-    "Agent Kit 输出目录",
-    "./generated"
+    "-o, --output <path>",
+    "Path to generated MCP Server file",
+    "./generated/mcp-server.ts"
   )
   .option(
     "-c, --contract-name <name>",
-    "合约名称 (可选，默认从文件名提取)"
+    "Contract name (optional, extracted from filename if not provided)"
   )
   .option(
     "--no-compress",
-    "禁用 Token 压缩，生成标准版本",
-    false
+    "Disable token compression, generate standard version"
   )
   .option(
     "-r, --rpc-url <url>",
-    "RPC URL 占位符",
+    "RPC URL placeholder",
     "YOUR_RPC_URL_HERE"
   )
   .option(
     "-k, --key <key>",
-    "私钥占位符",
+    "Private key placeholder",
     "YOUR_PRIVATE_KEY_HERE"
   )
   .option(
     "--dry-run",
-    "只预览不生成文件",
+    "Preview without generating files",
     false
   )
   .option(
     "--stats",
-    "输出编译统计信息",
-    false
-  )
-  .option(
-    "--no-skill",
-    "不生成 OpenClaw SKILL.md",
+    "Output compilation statistics",
     false
   );
 
@@ -62,80 +54,84 @@ const options = program.opts();
 
 async function main() {
   try {
-    console.log(`🔧 正在解析 ABI: ${options.input}`);
+    console.log(`🔧 Parsing ABI: ${options.input}`);
 
     if (!existsSync(options.input)) {
-      console.error(`❌ 错误: 文件不存在 ${options.input}`);
+      console.error(`❌ Error: File not found ${options.input}`);
       process.exit(1);
     }
 
     const contract = parseContract(options.input, options.contractName);
-    console.log(`📄 合约: ${contract.name}`);
-    console.log(`  函数: ${contract.functions.length} 个`);
-    console.log(`  事件: ${contract.events.length} 个`);
+    console.log(`📄 Contract: ${contract.name}`);
+    console.log(`  Functions: ${contract.functions.length}`);
+    console.log(`  Events: ${contract.events.length}`);
 
-    // Ensure output directory exists
-    if (!existsSync(options.output)) {
-      mkdirSync(options.output, { recursive: true });
+    const outputDir = options.output.split(/[/\\]/).slice(0, -1).join("/");
+    if (!existsSync(outputDir)) {
+      mkdirSync(outputDir, { recursive: true });
     }
 
-    console.log(`⚙️  正在生成 Agent Kit...`);
-    console.log(`  模式: ${options.compress ? "脱水版 (Dehydrated)" : "标准版 (Standard)"}`);
+    console.log(`⚙️  Generating Agent Kit...`);
+    console.log(`  Mode: ${options.compress ? "Dehydrated" : "Standard"}`);
 
     const result = generateAgentKit({
       contract,
-      outputDir: options.output,
+      outputDir: options.output.split(/[/\\]/).slice(0, -1).join("/"),
       useDehydration: options.compress,
       rpcUrlPlaceholder: options.rpcUrl,
       privateKeyPlaceholder: options.key,
     });
 
     if (options.dryRun) {
-      console.log("\n📝 预览模式 - 不生成文件");
+      console.log("\n📝 Dry-run preview - no files will be created");
       console.log("=".repeat(60));
       for (const file of result.files) {
-        console.log(`✓ 将生成: ${file}`);
+        console.log(`✓ Will create: ${file}`);
       }
       console.log("=".repeat(60));
     } else {
-      console.log(`✅ Agent Kit 生成成功!`);
-      console.log(`📁 输出目录: ${result.outputPath}`);
+      console.log(`✅ Agent Kit generated successfully!`);
+      console.log(`📁 Output directory: ${result.outputPath}`);
       for (const file of result.files) {
         console.log(`   ${file}`);
       }
     }
 
-    console.log("\n📊 编译统计:");
-    console.log(`  总函数数: ${result.stats.functionCount}`);
+    console.log("\n📊 Compilation stats:");
+    console.log(`  Total functions: ${result.stats.functionCount}`);
     console.log(`  Read-only: ${result.stats.readOnlyCount}`);
     console.log(`  Write: ${result.stats.writeCount}`);
-    console.log(`  预计 Token 数: ${result.stats.estimatedTokens}`);
+    console.log(`  Estimated tokens: ${result.stats.estimatedTokens}`);
     if (result.stats.compressionRatio > 0) {
-      console.log(`  压缩比例: ${result.stats.compressionRatio.toFixed(1)}%`);
+      console.log(`  Compression ratio: ${result.stats.compressionRatio.toFixed(1)}%`);
     }
 
     if (result.warnings.length > 0) {
-      console.log("\n⚠️  警告:");
+      console.log("\n⚠️  Warnings:");
       for (const w of result.warnings) {
         console.log(`  - ${w}`);
       }
     }
 
     if (options.stats) {
-      console.log("\n📋 函数列表:");
+      console.log("\n📋 Function signatures:");
+      const stats = {
+        functionCount: contract.functions.length,
+        eventCount: contract.events.length,
+        estimatedTokens: result.stats.estimatedTokens,
+      };
+      console.log(`  Raw size: ${JSON.stringify(stats).length} bytes`);
       for (const fn of contract.functions) {
         const sig = `${fn.name}(${fn.inputs.map((i) => i.type).join(",")})`;
-        console.log(
-          `  [${fn.stateMutability}] ${sig} -> ${fn.outputs.map((o) => o.type).join(",")}`
-        );
+        console.log(`    [${fn.stateMutability}] ${sig} -> ${fn.outputs.map((o) => o.type).join(",")}`);
       }
     }
 
   } catch (error) {
     if (error instanceof Error) {
-      console.error(`❌ 错误: ${error.message}`);
+      console.error(`❌ Error: ${error.message}`);
     } else {
-      console.error("❌ 未知错误");
+      console.error("❌ Unknown error");
     }
     process.exit(1);
   }

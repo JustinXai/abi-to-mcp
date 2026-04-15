@@ -1,7 +1,6 @@
 import { writeFileSync, mkdirSync, existsSync } from "fs";
-import { join, dirname } from "path";
+import { join } from "path";
 import type { ABIFunction, ParsedContract } from "./types.js";
-import { dehydrateCode, dehydrateToolDescription } from "./dehydrator.js";
 
 export interface AgentKitOptions {
   contract: ParsedContract;
@@ -40,13 +39,10 @@ export class AgentKitGenerator {
       `${contractName}-agent-kit`
     );
 
-    // Create directory structure
     this.createDirectories(kitDir);
 
-    // Generate files
     const files: string[] = [];
 
-    // 1. Generate MCP Server
     const mcpDir = join(kitDir, "mcp-server");
     const mcpIndexPath = join(mcpDir, "index.ts");
     const mcpPkgPath = join(mcpDir, "package.json");
@@ -57,7 +53,6 @@ export class AgentKitGenerator {
     files.push(mcpIndexPath);
     files.push(mcpPkgPath);
 
-    // 2. Generate OpenClaw Skill
     const skillDir = join(kitDir, "openclaw-skill");
     const skillPath = join(skillDir, "SKILL.md");
 
@@ -94,9 +89,8 @@ export class AgentKitGenerator {
     const tools = readFunctions.map((fn) => {
       const tool = this.createToolDefinition(fn);
       if (this.options.useDehydration) {
-        tool.description = dehydrateToolDescription(
-          tool.description,
-          this.options.contract.name
+        (tool as { description: string }).description = this.dehydrateToolDescription(
+          (tool as { description: string }).description
         );
       }
       return tool;
@@ -109,15 +103,49 @@ export class AgentKitGenerator {
       : this.getStandardMCPCode(toolsJson);
 
     const finalCode = this.options.useDehydration
-      ? dehydrateCode(code, { level: "aggressive" })
+      ? this.dehydrateCode(code)
       : code;
 
     writeFileSync(outputPath, finalCode, "utf-8");
   }
 
+  private dehydrateCode(code: string): string {
+    return code
+      .replace(/\/\/.*$/gm, "")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\s+/g, " ")
+      .replace(/\s*([{};,:])\s*/g, "$1")
+      .replace(/;\}/g, "}")
+      .replace(/\s*=\s*/g, "=")
+      .replace(/\s*\(\s*/g, "(")
+      .replace(/\s*\)\s*/g, ")")
+      .replace(/\s*\[\s*/g, "[")
+      .replace(/\s*\]\s*/g, "]")
+      .replace(/\s*\{\s*/g, "{")
+      .replace(/\s*\}\s*/g, "}")
+      .replace(/\s*\+\s*/g, "+")
+      .replace(/\s*-\s*/g, "-")
+      .replace(/\s*\*\s*/g, "*")
+      .replace(/\s*\/\s*/g, "/")
+      .replace(/\s*,\s*/g, ",")
+      .replace(/\s*;\s*/g, ";")
+      .trim();
+  }
+
+  private dehydrateToolDescription(description: string): string {
+    const match = description.match(/^\[(\w+)\]\s*(.+)$/);
+    if (!match) return description;
+
+    const mutability = match[1].toLowerCase();
+    const funcName = match[2];
+
+    const prefix = mutability === "view" || mutability === "pure" ? "R" : "W";
+    return `${prefix}|${funcName}`;
+  }
+
   private getStandardMCPCode(toolsJson: string): string {
     return `import { Server } from "@modelcontextprotocol/server";
-import { Contract } from "ethers";
+import { Contract, Wallet } from "ethers";
 import { JsonRpcProvider } from "ethers";
 
 const RPC_URL = process.env.RPC_URL || "${this.options.rpcUrlPlaceholder}";
@@ -159,7 +187,7 @@ server.setRequestHandler("tools/call", async (request) => {
   }
 
   private getDehydratedMCPCode(toolsJson: string): string {
-    return `import{Server}from"@modelcontextprotocol/server";import{Contract}from"ethers";import{JsonRpcProvider}from"ethers";const R="${this.options.rpcUrlPlaceholder}",PK="${this.options.privateKeyPlaceholder}",CA=process.env.CONTRACT_ADDRESS||"";const p=new JsonRpcProvider(R),w=new Wallet(PK,p),c=new Contract(CA,${JSON.stringify(this.options.contract.functions)},w);const s=new Server({name:"${this.options.contract.name}-mcp",version:"1.0.0"},{capabilities:{tools:{}}});s.setRequestHandler("tools/list",async()=>({tools:${toolsJson}})),s.setRequestHandler("tools/call",async(r=>{const{name,arguments:a}=r.params;try{const f=c.getFunction(name),n=await f(...Object.values(a));return{content:[{type:"text",text:JSON.stringify(n)}]}}catch(e){return{content:[{type:"text",text:String(e)}],isError:true}}})),(async()=>{const t=await stdioServerTransport(),e=await s.connect(t)})();
+    return `import{Server}from"@modelcontextprotocol/server";import{Contract,Wallet}from"ethers";import{JsonRpcProvider}from"ethers";const R="${this.options.rpcUrlPlaceholder}",PK="${this.options.privateKeyPlaceholder}",CA=process.env.CONTRACT_ADDRESS||"";const p=new JsonRpcProvider(R),w=new Wallet(PK,p),c=new Contract(CA,${JSON.stringify(this.options.contract.functions)},w);const s=new Server({name:"${this.options.contract.name}-mcp",version:"1.0.0"},{capabilities:{tools:{}}});s.setRequestHandler("tools/list",async()=>({tools:${toolsJson}})),s.setRequestHandler("tools/call",async(r=>{const{name,arguments:a}=r.params;try{const f=c.getFunction(name),n=await f(...Object.values(a));return{content:[{type:"text",text:JSON.stringify(n)}]}}catch(e){return{content:[{type:"text",text:String(e)}],isError:true}}})),(async()=>{const t=await stdioServerTransport(),e=await s.connect(t)})();
 `;
   }
 
@@ -220,7 +248,6 @@ server.setRequestHandler("tools/call", async (request) => {
 
     const lines: string[] = [];
 
-    // YAML Frontmatter
     lines.push("---");
     lines.push(`name: ${this.options.contract.name.toLowerCase()}-skill`);
     lines.push(`version: "1.0.0"`);
@@ -230,7 +257,6 @@ server.setRequestHandler("tools/call", async (request) => {
     lines.push("---");
     lines.push("");
 
-    // Workflow section
     lines.push("## Workflow");
     lines.push("");
     lines.push(
@@ -244,7 +270,6 @@ server.setRequestHandler("tools/call", async (request) => {
     );
     lines.push("");
 
-    // Constraints table
     lines.push("## Constraints");
     lines.push("");
     lines.push("| Constraint | Requirement |");
@@ -255,7 +280,6 @@ server.setRequestHandler("tools/call", async (request) => {
     lines.push("| Network | Must match contract deployment |");
     lines.push("");
 
-    // Read Functions
     if (readFunctions.length > 0) {
       lines.push("## Read Functions");
       lines.push("");
@@ -286,7 +310,6 @@ server.setRequestHandler("tools/call", async (request) => {
       }
     }
 
-    // Write Functions
     if (writeFunctions.length > 0) {
       lines.push("## Write Functions");
       lines.push("");
@@ -317,7 +340,6 @@ server.setRequestHandler("tools/call", async (request) => {
       }
     }
 
-    // Events
     if (this.options.contract.events.length > 0) {
       lines.push("## Events");
       lines.push("");
@@ -369,24 +391,19 @@ server.setRequestHandler("tools/call", async (request) => {
   }
 
   private estimateStandardSize(): number {
-    // Rough estimation for standard output
     return this.options.contract.functions.length * 200;
   }
 
   private estimateDehydratedSize(): number {
-    // Rough estimation for dehydrated output (46.8% compression)
     return Math.ceil(this.estimateStandardSize() * 0.532);
   }
 
-  // Placeholder for future batch generation ($5付费点)
   public static async generateBatch(
-    contracts: ParsedContract[],
-    outputDir: string,
-    options: Omit<AgentKitOptions, "contract">
+    _contracts: ParsedContract[],
+    _outputDir: string,
+    _options: Omit<AgentKitOptions, "contract">
   ): Promise<GenerationResult[]> {
-    // TODO: Implement batch generation
-    // This is a paid feature placeholder
-    console.log("Batch generation is a premium feature ($5/month)");
+    console.log("Batch generation is a premium feature ($5/month). Learn more at JustinXai Labs.");
     return [];
   }
 }

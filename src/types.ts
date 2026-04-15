@@ -35,7 +35,7 @@ export interface ParsedContract {
   events: ABIEvent[];
 }
 
-export interface CompiledMCPOptions {
+export interface AgentKitOptions {
   contractName: string;
   abiFile: string;
   outputFile: string;
